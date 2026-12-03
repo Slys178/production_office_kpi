@@ -2,7 +2,7 @@
  * 2nd Fix dials — actuals/targets from capability sheet.
  * Shop floor: manager taps a name → full day In (or Out).
  * Manager tab: Half day, custom hours (left early), Out.
- * Stored on tab AppInToday so a TV login (view-only) stays in sync.
+ * Stored on tab 2nd Fix AppInToday so a TV login (view-only) stays in sync.
  */
 import { CONFIG } from './config.js';
 import {
@@ -16,7 +16,7 @@ const SHEET_ID = (CONFIG.sheets && CONFIG.sheets.secondFix && CONFIG.sheets.seco
   || '1Bm_7Zeo2d2ZG3oDM-9F6fZ5X3QWvWmgkU4DumHfusb4';
 const GID_DAILY = (CONFIG.sheets && CONFIG.sheets.secondFix && CONFIG.sheets.secondFix.gidDaily) || '0';
 const ROSTER_TAB = (CONFIG.sheets && CONFIG.sheets.secondFix && CONFIG.sheets.secondFix.rosterTab) || 'Roster';
-const ATTEND_TAB = (CONFIG.sheets && CONFIG.sheets.secondFix && CONFIG.sheets.secondFix.attendanceTab) || 'AppInToday';
+const ATTEND_TAB = (CONFIG.sheets && CONFIG.sheets.secondFix && CONFIG.sheets.secondFix.attendanceTab) || '2nd Fix AppInToday';
 const FULL_DAY_HOURS = (CONFIG.sheets && CONFIG.sheets.secondFix && CONFIG.sheets.secondFix.fullDayHours) || 9;
 
 function gvizUrl(sheetId, gid, tabName) {
@@ -585,7 +585,7 @@ export async function loadSecondFix(force) {
     try {
       attendMap = parseAttendance(await fetchGviz(SHEET_ID, null, ATTEND_TAB), day);
     } catch (e) {
-      console.warn('2nd Fix: AppInToday tab missing or not shared — defaulting everyone Out', e);
+      console.warn('2nd Fix: 2nd Fix AppInToday tab missing or not shared — defaulting everyone Out', e);
     }
     var totals = applyAttendance(people, attendMap);
     var sectionExpected = totals.sectionExpected;
