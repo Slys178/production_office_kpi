@@ -27,7 +27,7 @@ export const CONFIG = {
       gidDaily: "1668712970",  // 2nd Fix Daily Figures
       rosterTab: "Roster",
       // Managers mark In/Half/Out in the app; stored here so the TV sees the same state
-      attendanceTab: "AppInToday",
+      attendanceTab: "2nd Fix AppInToday",
     },
     incidents: {
       id: "1DUpbMPbQFDFMSEZ4OiJDqy3mOd1WDAOZJgFyBQfH6B8",
