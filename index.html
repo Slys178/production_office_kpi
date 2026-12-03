@@ -302,6 +302,7 @@
     <button class="back-btn" id="backToAreaFrom2ndFix">← Areas</button>
     <h2>🔩 2nd Fix — Today</h2>
     <button class="back-btn" id="tv2ndFixBtn" style="background:#1abc9c;color:#0b1a18;font-weight:700;">📺 TV</button>
+    <button class="back-btn" id="mgr2ndFixBtn" style="background:#f5a623;color:#1a1200;font-weight:700;display:none;">⚙ Manager</button>
     <button class="back-btn" id="refresh2ndFixBtn" style="background:var(--blue);color:#fff;">🔄 Refresh</button>
   </div>
   <div id="secondFixSummary" class="detail-stats" style="margin-bottom:20px;"></div>
@@ -322,7 +323,18 @@
 <footer>Live from Google Sheets</footer>
 
 <script type="module" src="app.js"></script>
-<script type="module" src="https://cdn.jsdelivr.net/gh/Slys178/production_office_kpi@08b3205ebd982ea274bb614e6336063c252c0b7a/second-fix.js"></script>
+
+<div id="secondFixManagerPage" class="page-view">
+  <div class="page-header">
+    <button class="back-btn" id="backTo2ndFromMgr">← 2nd Fix</button>
+    <h2>⚙ 2nd Fix — Manager</h2>
+    <button class="back-btn" id="refresh2ndMgrBtn" style="background:var(--blue);color:#fff;">🔄 Refresh</button>
+  </div>
+  <div id="secondFixManagerBody" style="padding:12px 16px 32px;max-width:900px;margin:0 auto;"></div>
+</div>
+
+<script type="module" src="second-fix.js"></script>
+
 <script type="module" src="first-fix.js"></script>
 <script type="module" src="report-incident-tab.js"></script>
 <script>
@@ -492,6 +504,34 @@
         if (refresh2nd) {
             refresh2nd.addEventListener('click', function() {
                 if (window.loadSecondFix) window.loadSecondFix(true);
+            });
+        }
+        var mgr2nd = document.getElementById('mgr2ndFixBtn');
+        if (mgr2nd) {
+            var role = (localStorage.getItem('userRole') || '').toUpperCase();
+            var area = (localStorage.getItem('userArea') || '').toUpperCase();
+            var canMgr = /ADMIN|MANAGER|SUPER|WRITE|EDIT/.test(role) || area === 'BOTH';
+            mgr2nd.style.display = canMgr ? '' : 'none';
+            mgr2nd.addEventListener('click', function() {
+                showPage('secondFixManagerPage');
+                if (window.loadSecondFix) window.loadSecondFix(true).then(function() {
+                    if (window.renderManagerPanel) window.renderManagerPanel();
+                });
+            });
+        }
+        var backMgr = document.getElementById('backTo2ndFromMgr');
+        if (backMgr) {
+            backMgr.addEventListener('click', function() {
+                showPage('secondFixPage');
+                if (window.loadSecondFix) window.loadSecondFix(true);
+            });
+        }
+        var refreshMgr = document.getElementById('refresh2ndMgrBtn');
+        if (refreshMgr) {
+            refreshMgr.addEventListener('click', function() {
+                if (window.loadSecondFix) window.loadSecondFix(true).then(function() {
+                    if (window.renderManagerPanel) window.renderManagerPanel();
+                });
             });
         }
 
