@@ -4,7 +4,7 @@
  */
 
 import { CONFIG } from "./config.js";
-import { parseUKDate, sameDay, dayBucket } from "./utils.js";
+import { parseUKDate, sameDay, dayBucket, hoursForDate } from "./utils.js";
 
 let jsonpCounter = 0;
 
@@ -133,10 +133,9 @@ function helperHasLeft(initials, date){
 }
 
 export function targetFor(initials, date, code){
-  const bucket = dayBucket(date);
-  if(!bucket) return 0;
   if(helperHasLeft(initials, date)) return 0;
-  const fullDayHours = CONFIG.hours[initials][bucket];
+  const fullDayHours = hoursForDate(initials, date, CONFIG.hours);
+  if(!fullDayHours) return 0;
   const lost = hoursLostForCode(code, fullDayHours);
   const available = Math.max(0, fullDayHours - lost);
   return Math.round(CONFIG.baseRate * available);
@@ -162,13 +161,12 @@ export function statusLabel(code){
 }
 
 export function computeDayStats(person, date, stairEntries, holidayIndex){
-  const bucket = dayBucket(date);
   const code = getCodeForPerson(holidayIndex, person.holidayName, date);
-  if(!bucket) return { actual:0, target:0, credit:0, code };
+  const fullDayHours = hoursForDate(person.initials, date, CONFIG.hours);
+  if(!fullDayHours) return { actual:0, target:0, credit:0, code };
   const target = targetFor(person.initials, date, code);
   const actual = stairEntries.filter(e=>e.initials===person.initials && sameDay(e.date, date))
                               .reduce((s,e)=>s+e.stairs,0);
-  const fullDayHours = CONFIG.hours[person.initials][bucket];
   const lostHours = creditableHoursLost(code, fullDayHours);
   const credit = lostHours > 0 ? Math.round(CONFIG.baseRate * lostHours) : 0;
   return { actual, target, credit, code };
