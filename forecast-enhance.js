@@ -1,15 +1,13 @@
 /**
  * Forecast — capacity week vs demand week (+1)
  *
- * You produce next week’s stairs during the current week:
- *   Work week W (who is in / off)  →  capacity
- *   Demand week W+1 (stairs due)   →  demand
+ * Work week W (who is in / off)  →  capacity
+ * Demand week W+1 (stairs due)   →  demand
  *
- * Demand = sum of OPEN load stairs (no green tick) with delivery in demand week,
- * or CONFIG.defaultWeeklyStairs when none entered yet.
+ * Night shift (AS): capacity days are previous Sunday + Mon–Wed.
  */
 import { CONFIG } from "./config.js";
-import { mondayOf, dayBucket, fmtDateShort, sameDay } from "./utils.js";
+import { mondayOf, dayBucket, fmtDateShort, sameDay, workDaysForPerson, hoursForDate } from "./utils.js";
 import { getCodeForPerson, isAbsenceCode, targetFor, statusLabel } from "./data.js";
 
 function parseYMD(str) {
@@ -40,16 +38,52 @@ function escapeHtml(s) {
 }
 
 function weekCapacityForPerson(person, weekStart, holidayIndex) {
-  const weekEnd = new Date(weekStart);
-  weekEnd.setDate(weekStart.getDate() + 4);
+  // Day shift: Mon–Fri. Night shift (AS): previous Sunday + Mon–Wed.
+  const days = workDaysForPerson(weekStart, person.initials, CONFIG.hours);
 
   let capacity = 0;
   let fullCapacity = 0;
   const offDays = [];
 
-  for (let d = new Date(weekStart); d <= weekEnd; d.setDate(d.getDate() + 1)) {
-    const dCopy = new Date(d);
-    if (!dayBucket(dCopy)) continue;
+  days.forEach(function (dCopy) {
+    if (hoursForDate(person.initials, dCopy, CONFIG.hours) <= 0) return;
+
+    const fullDay = targetFor(person.initials, dCopy, "");
+    fullCapacity += fullDay;
+
+    const code = getCodeForPerson(holidayIndex, person.holidayName, dCopy);
+    if (isAbsenceCode(code)) {
+      offDays.push({
+        date: new Date(dCopy),
+        code: code,
+        label: statusLabel(code) || code,
+        lost: fullDay,
+      });
+      capacity += targetFor(person.initials, dCopy, code);
+    } else {
+      capacity += targetFor(person.initials, dCopy, code);
+    }
+  });
+
+  return {
+    capacity: Math.round(capacity),
+    fullCapacity: Math.round(fullCapacity),
+    offDays: offDays,
+  };
+}
+
+function remainingCapacityThisWeek(person, weekStart, holidayIndex, today) {
+  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const days = workDaysForPerson(weekStart, person.initials, CONFIG.hours);
+
+  let capacity = 0;
+  let fullCapacity = 0;
+  const offDays = [];
+
+  for (let di = 0; di < days.length; di++) {
+    const dCopy = days[di];
+    if (hoursForDate(person.initials, dCopy, CONFIG.hours) <= 0) continue;
+    if (dCopy < todayStart) continue;
 
     const fullDay = targetFor(person.initials, dCopy, "");
     fullCapacity += fullDay;
@@ -75,43 +109,6 @@ function weekCapacityForPerson(person, weekStart, holidayIndex) {
   };
 }
 
-/** Capacity still available from today through Fri of this work week (not full Mon–Fri). */
-function remainingCapacityThisWeek(person, weekStart, holidayIndex, today) {
-  const weekEnd = new Date(weekStart);
-  weekEnd.setDate(weekStart.getDate() + 4);
-  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-
-  let capacity = 0;
-  let fullCapacity = 0;
-  const offDays = [];
-
-  for (let d = new Date(weekStart); d <= weekEnd; d.setDate(d.getDate() + 1)) {
-    const dCopy = new Date(d);
-    if (!dayBucket(dCopy)) continue;
-    if (dCopy < todayStart) continue;
-
-    const fullDay = targetFor(person.initials, dCopy, "");
-    fullCapacity += fullDay;
-
-    const code = getCodeForPerson(holidayIndex, person.holidayName, dCopy);
-    if (isAbsenceCode(code)) {
-      offDays.push({
-        date: new Date(dCopy),
-        code: code,
-        label: statusLabel(code) || code,
-        lost: fullDay,
-      });
-    }
-    capacity += targetFor(person.initials, dCopy, code);
-  }
-
-  return {
-    capacity: Math.round(capacity),
-    fullCapacity: Math.round(fullCapacity),
-    offDays: offDays,
-  };
-}
-
 function getWarningLevel(capacity, demand) {
   if (!demand || demand <= 0) return { level: "ok", label: "OK", className: "ok" };
   const gap = capacity - demand;
@@ -120,42 +117,20 @@ function getWarningLevel(capacity, demand) {
   return { level: "ok", label: "+" + gap + " spare", className: "ok" };
 }
 
-function toDayDate(d) {
-  if (!d) return null;
-  if (d instanceof Date && !isNaN(d.getTime())) {
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  }
-  const s = String(d).trim();
-  const gviz = /^Date\((\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(s);
-  if (gviz) {
-    return new Date(+gviz[1], +gviz[2], +gviz[3]);
-  }
-  const parts = s.split(/[\/\-\.]/);
-  if (parts.length === 3) {
-    let dd = parseInt(parts[0], 10);
-    let mm = parseInt(parts[1], 10);
-    let yy = parseInt(parts[2], 10);
-    if (yy < 100) yy += 2000;
-    if (dd && mm && yy) return new Date(yy, mm - 1, dd);
-  }
-  const t = new Date(d);
-  if (!isNaN(t.getTime())) return new Date(t.getFullYear(), t.getMonth(), t.getDate());
-  return null;
-}
-
 function stairsForDemandWeek(entries, demandMonday) {
-  const start = toDayDate(demandMonday);
-  if (!start) return { total: 0, count: 0 };
+  const start = new Date(demandMonday);
+  start.setHours(0, 0, 0, 0);
   const end = new Date(start);
   end.setDate(end.getDate() + 7);
 
   let total = 0;
   let count = 0;
   (entries || []).forEach(function (e) {
-    if (e.isCompleted === true) return;
-    const d = toDayDate(e.deliveryDate || e.date);
+    const d = e.deliveryDate || e.date;
     if (!d) return;
-    if (d >= start && d < end) {
+    const t = d instanceof Date ? d : new Date(d);
+    if (isNaN(t.getTime())) return;
+    if (t >= start && t < end) {
       const n = Number(e.stairs) || 0;
       if (n > 0) {
         total += n;
@@ -166,33 +141,12 @@ function stairsForDemandWeek(entries, demandMonday) {
   return { total: Math.round(total), count: count };
 }
 
-/** Loads for a delivery week that are already ticked complete (these drop out of the open list). */
-function tickedLoadsForWeek(forecastEntries, stairEntries, demandMonday) {
-  const start = toDayDate(demandMonday);
-  if (!start) return 0;
-  const end = new Date(start);
-  end.setDate(end.getDate() + 7);
-
-  let count = 0;
-  const check = function (e) {
-    const d = toDayDate(e.deliveryDate);
-    if (!d || d < start || d >= end) return;
-    if ((Number(e.stairs) || 0) > 0) count += 1;
-  };
-  (forecastEntries || []).forEach(function (e) {
-    if (e.isCompleted === true) check(e);
-  });
-  (stairEntries || []).forEach(check);
-  return count;
-}
-
 function demandForWorkWeek(forecastEntries, stairEntries, workMonday) {
   const demandMonday = new Date(workMonday);
   demandMonday.setDate(demandMonday.getDate() + 7);
-  demandMonday.setHours(0, 0, 0, 0);
 
-  const open = [].concat(forecastEntries || []);
-  const fromLoads = stairsForDemandWeek(open, demandMonday);
+  const all = [].concat(forecastEntries || [], stairEntries || []);
+  const fromLoads = stairsForDemandWeek(all, demandMonday);
   const fallback = Math.round(Number(CONFIG.defaultWeeklyStairs) || 0);
 
   if (fromLoads.total > 0) {
@@ -200,17 +154,6 @@ function demandForWorkWeek(forecastEntries, stairEntries, workMonday) {
       stairs: fromLoads.total,
       source: "loads",
       loadCount: fromLoads.count,
-      demandMonday: demandMonday,
-    };
-  }
-
-  // Loads exist for that week but every one is ticked -> week is finished, not "no loads entered"
-  const ticked = tickedLoadsForWeek(forecastEntries, stairEntries, demandMonday);
-  if (ticked > 0) {
-    return {
-      stairs: 0,
-      source: "done",
-      loadCount: ticked,
       demandMonday: demandMonday,
     };
   }
@@ -272,9 +215,7 @@ export function renderEnhancedForecast(forecastEntries, holidayIndex, today) {
     if (warning.level === "danger" || warning.level === "warning") hasWarning = true;
 
     const headLabel =
-      i === 0
-        ? "This work week · W/C " + fmtDateShort(workStart)
-        : "Work week · W/C " + fmtDateShort(workStart);
+      i === 0 ? "This work week" : "Work W/C " + fmtDateShort(workStart);
 
     const whoLine = perPerson
       .map(function (p) {
@@ -326,12 +267,10 @@ export function renderEnhancedForecast(forecastEntries, holidayIndex, today) {
     const gap = totalCapacity - demandStairs;
     let demandLabel =
       demand.source === "loads"
-        ? "Open loads · delivery W/C " + fmtDateShort(demandStart) + " (" + demand.loadCount + " loads)"
+        ? "Stairs due W/C " + fmtDateShort(demandStart) + " (" + demand.loadCount + " loads)"
         : demand.source === "default"
-          ? "No open loads found for delivery W/C " + fmtDateShort(demandStart) + " — using default"
-          : demand.source === "done"
-            ? "All " + demand.loadCount + " loads for delivery W/C " + fmtDateShort(demandStart) + " ticked complete ✓"
-            : "Delivery W/C " + fmtDateShort(demandStart);
+          ? "Stairs due W/C " + fmtDateShort(demandStart) + " (default " + demandStairs + ")"
+          : "Stairs due W/C " + fmtDateShort(demandStart);
 
     let demandLine =
       '<div class="fw-row" style="display:flex;justify-content:space-between;gap:12px;margin:6px 0;border-top:1px solid var(--card-border);padding-top:8px;">' +
@@ -371,7 +310,7 @@ export function renderEnhancedForecast(forecastEntries, holidayIndex, today) {
         warning.label +
         "</div></div>" +
         '<div style="font-size:0.78rem;color:var(--muted);margin-bottom:6px;">' +
-        "Producing for <strong>delivery W/C " +
+        "Producing for <strong>W/C " +
         fmtDateShort(demandStart) +
         "</strong> (" +
         fmtDateShort(demandStart) +
@@ -398,17 +337,14 @@ export function renderEnhancedForecast(forecastEntries, holidayIndex, today) {
     );
   }
 
-  const demandExample = new Date(startMonday.getFullYear(), startMonday.getMonth(), startMonday.getDate() + 7);
   const note =
     '<div class="forecast-note" style="margin-bottom:12px;line-height:1.5;">' +
-    "<strong>How this works:</strong> each card is a <em>work week</em> (W/C shown). " +
-    "You produce stairs for the <em>next</em> week — demand is open loads (no green tick) with delivery in that W/C. " +
-    "Example: this work week produces for <strong>delivery W/C " +
-    fmtDateShort(demandExample) +
-    "</strong>. " +
-    "If no loads are entered for a demand week, default (" +
+    "<strong>How this works:</strong> capacity is who is in during the <em>work week</em>. " +
+    "Demand is stairs for the <em>following week</em>. " +
+    "Adam (nights) counts Sun–Wed. " +
+    "If no loads for the demand week, default (" +
     (CONFIG.defaultWeeklyStairs || 0) +
-    ") is used. If every load for that week is ticked, it counts as complete (0 demand).</div>";
+    ") is used.</div>";
 
   container.innerHTML = note + cards.join("");
 
@@ -423,71 +359,37 @@ function renderLookaheadBanner(startMonday, holidayIndex, forecastEntries, stair
   if (!container) return;
 
   const workStart = new Date(startMonday);
-  const today = window._today || new Date();
   const PEOPLE = peopleForWeek(workStart);
 
-  // Capacity LEFT (today→Fri), not the whole week Mon–Fri
   let capacity = 0;
   let full = 0;
   const offNames = [];
   PEOPLE.forEach(function (person) {
-    const cap = remainingCapacityThisWeek(person, workStart, holidayIndex, today);
+    const cap = weekCapacityForPerson(person, workStart, holidayIndex);
     capacity += cap.capacity;
     full += cap.fullCapacity;
     if (cap.offDays.length > 0) offNames.push(person.initials);
   });
 
-  // Skip delivery weeks where every load is already ticked; roll on to the next unfinished week.
-  // Capacity then includes the work weeks in between (they can work ahead).
-  const maxSkip = CONFIG.forecastWeeks || 8;
-  let demand = demandForWorkWeek(forecastEntries, stairEntries, workStart);
-  const doneWeeks = [];
-  let extraCapacity = 0;
-  const extraWeeks = [];
-  for (let k = 1; k <= maxSkip && demand.source === "done"; k++) {
-    doneWeeks.push(demand.demandMonday);
-    const nextWork = new Date(workStart);
-    nextWork.setDate(nextWork.getDate() + 7 * k);
-    nextWork.setHours(0, 0, 0, 0);
-    peopleForWeek(nextWork).forEach(function (person) {
-      const cap = weekCapacityForPerson(person, nextWork, holidayIndex);
-      extraCapacity += cap.capacity;
-      full += cap.fullCapacity;
-      if (cap.offDays.length > 0 && offNames.indexOf(person.initials) < 0) offNames.push(person.initials);
-    });
-    extraWeeks.push(nextWork);
-    demand = demandForWorkWeek(forecastEntries, stairEntries, nextWork);
-  }
-  const thisWeekCapacity = capacity;
-  capacity += extraCapacity;
-
+  const demand = demandForWorkWeek(forecastEntries, stairEntries, workStart);
   const lost = full - capacity;
   const gap = capacity - demand.stairs;
   const short = demand.stairs > 0 && gap < 0;
 
-  const doneNote = doneWeeks.length
-    ? "Delivery W/C " + doneWeeks.map(fmtDateShort).join(", ") + " complete ✓ · "
-    : "";
-
-  const capLabel = extraWeeks.length
-    ? "Capacity left (this week from today + W/C " + extraWeeks.map(fmtDateShort).join(", ") + ") " +
-      thisWeekCapacity + " + " + extraCapacity + " = " + capacity
-    : "Capacity left this week (W/C " + fmtDateShort(workStart) + ", from today) " + capacity;
-
   const msg =
-    doneNote +
-    capLabel +
-    (offNames.length
-      ? " (− absences: " + offNames.join(", ") + ")"
+    "This work week capacity " +
+    capacity +
+    (lost > 0
+      ? " (−" + lost + " absences" + (offNames.length ? ": " + offNames.join(", ") : "") + ")"
       : "") +
-    " · open demand delivery W/C " +
+    " · demand W/C " +
     fmtDateShort(demand.demandMonday) +
     " = " +
     demand.stairs +
-    (demand.source === "default" ? " (default)" : demand.source === "loads" ? " (" + demand.loadCount + " open loads)" : "") +
+    (demand.source === "default" ? " (default)" : "") +
     " → " +
     (demand.stairs <= 0
-      ? (demand.source === "done" ? "all loads complete" : "no demand set")
+      ? "no demand set"
       : short
         ? Math.abs(gap) + " short"
         : "+" + gap + " spare");
