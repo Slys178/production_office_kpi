@@ -56,10 +56,12 @@ export const CONFIG = {
     { initials: "SA", name: "Simon Askew",          holidayName: "Simon Askew",          color: "#9b59b6" },
   ],
 
+  // Day-shift: MonThu + Fri buckets.
+  // Night-shift (AS): explicit days — Sun–Wed nights @ 10.625h = 42.5h/week (Thu/Fri off).
   hours: {
     SF: { MonThu: 9, Fri: 6.5 },
     LA: { MonThu: 9, Fri: 6.5 },
-    AS: { MonThu: 9, Fri: 6.5 },
+    AS: { Sun: 10.625, Mon: 10.625, Tue: 10.625, Wed: 10.625, Thu: 0, Fri: 0 },
     DF: { MonThu: 6, Fri: 3.5 },
     DK: { MonThu: 9, Fri: 6.5 },
     SA: { MonThu: 0, Fri: 0 },
