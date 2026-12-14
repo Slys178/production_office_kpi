@@ -49,6 +49,54 @@ export function dayBucket(date){
   return null;
 }
 
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/**
+ * Hours scheduled for a person on a calendar date.
+ * Supports per-day keys (Sun..Fri) for night shift, or MonThu/Fri buckets.
+ */
+export function hoursForDate(initials, date, hoursConfig) {
+  const h = hoursConfig && hoursConfig[initials];
+  if (!h) return 0;
+  const key = DAY_NAMES[date.getDay()];
+  if (Object.prototype.hasOwnProperty.call(h, key)) {
+    return Number(h[key]) || 0;
+  }
+  const bucket = dayBucket(date);
+  if (!bucket) return 0;
+  return Number(h[bucket]) || 0;
+}
+
+/** True if this person has Sunday hours (night-shift week starting Sunday). */
+export function isNightShiftPerson(initials, hoursConfig) {
+  const h = hoursConfig && hoursConfig[initials];
+  return !!(h && Object.prototype.hasOwnProperty.call(h, 'Sun') && Number(h.Sun) > 0);
+}
+
+/**
+ * Work days for a Mon-start office week.
+ * Day shift: Mon–Fri. Night shift (AS): previous Sunday + Mon–Wed.
+ */
+export function workDaysForPerson(weekStartMonday, initials, hoursConfig) {
+  const days = [];
+  if (isNightShiftPerson(initials, hoursConfig)) {
+    const sun = new Date(weekStartMonday);
+    sun.setDate(weekStartMonday.getDate() - 1);
+    for (let i = 0; i < 4; i++) {
+      const d = new Date(sun);
+      d.setDate(sun.getDate() + i);
+      days.push(d);
+    }
+  } else {
+    for (let i = 0; i < 5; i++) {
+      const d = new Date(weekStartMonday);
+      d.setDate(weekStartMonday.getDate() + i);
+      days.push(d);
+    }
+  }
+  return days;
+}
+
 export function fmtDate(d){
   return d.toLocaleDateString('en-GB', {weekday:'short', day:'numeric', month:'short'});
 }
@@ -78,11 +126,11 @@ export function showToast(message, type = "info", duration = 4000) {
   };
   toast.style.cssText = `
     background: var(--card); border: 1px solid ${colors[type] || colors.info};
-    color: var(--text); padding: 12px 16px; border-radius: 10px;
-    box-shadow: var(--shadow); font-size: 0.85rem; animation: toastIn 0.3s ease;
-    display: flex; align-items: center; gap: 10px;
+    border-radius: 10px; padding: 12px 16px; color: var(--text);
+    box-shadow: 0 4px 20px rgba(0,0,0,0.25); font-size: 0.875rem;
+    animation: toastIn 0.25s ease;
   `;
-  toast.innerHTML = `<span>${message}</span>`;
+  toast.textContent = message;
   container.appendChild(toast);
 
   setTimeout(() => {
@@ -92,31 +140,20 @@ export function showToast(message, type = "info", duration = 4000) {
   }, duration);
 }
 
-export function setLoading(show, message = "Loading data…") {
-  let el = document.getElementById("global-loader");
+export function showLoading(show = true) {
+  let el = document.getElementById("global-loading");
   if (show) {
     if (!el) {
       el = document.createElement("div");
-      el.id = "global-loader";
+      el.id = "global-loading";
       el.style.cssText = `
-        position: fixed; inset: 0; background: rgba(0,0,0,0.45);
-        display: flex; align-items: center; justify-content: center;
-        z-index: 2000; backdrop-filter: blur(3px);
+        position: fixed; inset: 0; background: rgba(0,0,0,0.4);
+        display: flex; align-items: center; justify-content: center; z-index: 9998;
       `;
-      el.innerHTML = `
-        <div style="background:var(--card);border:1px solid var(--card-border);
-          padding:24px 32px;border-radius:14px;text-align:center;color:var(--text)">
-          <div class="spinner" style="width:28px;height:28px;border:3px solid var(--card-border);
-            border-top-color:var(--teal);border-radius:50%;margin:0 auto 12px;
-            animation:spin 0.8s linear infinite"></div>
-          <div id="loader-msg">${message}</div>
-        </div>`;
+      el.innerHTML = `<div style="background:var(--card);padding:20px 32px;border-radius:12px;color:var(--text)">Loading…</div>`;
       document.body.appendChild(el);
-    } else {
-      el.style.display = "flex";
-      const msg = document.getElementById("loader-msg");
-      if (msg) msg.textContent = message;
     }
+    el.style.display = "flex";
   } else if (el) {
     el.style.display = "none";
   }
